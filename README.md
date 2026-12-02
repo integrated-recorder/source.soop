@@ -56,11 +56,11 @@ GOWORK=off go build -o integrated-recorder-adapter-soop ./cmd/integrated-recorde
 
 이 저장소는 [Adapter SDK for Go](https://github.com/integrated-recorder/adapter-sdk-go)를 사용합니다. 배포 상태와 release는 [Plugin Registry](https://github.com/integrated-recorder/plugin-registry)에서 확인하세요. 현재 stable official Registry 배포는 없습니다.
 
-## Experimental/Beta Streamlink Native Grid 플러그인
+## SOOP Native Grid Streamlink 플러그인
 
-독립 Go Grid 수신 연구와 합성 fixture 테스트는 [tests/grid-poc](tests/grid-poc/README.md)에 있습니다. 기존 Adapter Protocol v1 플러그인과 분리된 실험 코드이며 운영 어댑터에 통합되지 않았습니다.
+Python Streamlink 플러그인은 별도 공개 저장소인 [dltkddnr04/soop-grid-streamlink](https://github.com/dltkddnr04/soop-grid-streamlink)로 이전했습니다. 이 개인 계정 소유 저장소가 플러그인 소스, 테스트, 배포 파일 및 후속 개발의 유일한 Canonical Repository입니다. 플러그인은 Integrated Recorder 생태계에서 시작했으며, 이 저장소의 과거 이력은 원본 provenance로 보존됩니다. 현재 Experimental/Beta 상태와 설치·검증 안내는 [Canonical Repository](https://github.com/dltkddnr04/soop-grid-streamlink)를 확인하세요. Go Adapter/Core와 통합된 구성요소는 아닙니다.
 
-별도 프로젝트인 Python Streamlink Native Grid 플러그인은 제한된 실제 수신과 제어된 Parent 장애 복구를 검증했으며, 현재 Experimental/Beta 상태입니다. 설치와 사용법은 [한국어 안내](tests/streamlink-grid-poc/README.md), 영어 안내는 [README.en.md](tests/streamlink-grid-poc/README.en.md)를 참고하세요. 이 플러그인은 Go Adapter와 Core에 통합되지 않았습니다.
+별도의 Go Grid 수신 연구와 합성 fixture 테스트는 [tests/grid-poc](tests/grid-poc/README.md)에 남아 있습니다.
 
 ## 생태계와 라이선스
 

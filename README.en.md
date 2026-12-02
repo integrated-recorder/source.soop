@@ -56,11 +56,11 @@ GOWORK=off go build -o integrated-recorder-adapter-soop ./cmd/integrated-recorde
 
 This repository uses the [Adapter SDK for Go](https://github.com/integrated-recorder/adapter-sdk-go). See the [Plugin Registry](https://github.com/integrated-recorder/plugin-registry) for distribution status and releases. There is no stable official Registry distribution at this time.
 
-## Experimental/Beta Streamlink Native Grid plugin
+## SOOP Native Grid Streamlink plugin
 
-The independent Go Grid receiver research and synthetic fixture tests are in [tests/grid-poc](tests/grid-poc/README.md). This experimental code is separate from the Adapter Protocol v1 plugin and is not integrated into the production adapter.
+The Python Streamlink plugin has moved to the public personal repository [dltkddnr04/soop-grid-streamlink](https://github.com/dltkddnr04/soop-grid-streamlink). That repository is the sole Canonical Repository for plugin source, tests, distributions, and future development. The project began in the Integrated Recorder ecosystem; this repository's prior history remains as provenance. Check the [Canonical Repository](https://github.com/dltkddnr04/soop-grid-streamlink) for its current Experimental/Beta status, installation, and validation guidance. It is not integrated into the Go Adapter or Core.
 
-The separate Python Streamlink Native Grid plugin has passed bounded live reception and controlled Parent-failure recovery tests; it remains Experimental/Beta. See the [Korean quick start](tests/streamlink-grid-poc/README.md) and [English README](tests/streamlink-grid-poc/README.en.md) for installation and use. It is not integrated into the Go Adapter or Core.
+Separate Go Grid receiver research and synthetic fixture tests remain in [tests/grid-poc](tests/grid-poc/README.md).
 
 ## Ecosystem and license
 
