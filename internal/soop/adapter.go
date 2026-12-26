@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/integrated-recorder/adapter-sdk-go/adapter"
 	"github.com/integrated-recorder/adapter-sdk-go/protocol"
@@ -190,6 +192,30 @@ func (a *Adapter) mediaFor(ctx context.Context, info liveInfo, quality, streamPa
 	if err != nil {
 		return protocol.MediaSource{}, "", adapter.Error("internal_error", "SOOP media could not be prepared")
 	}
+	// Keep refresh identity private while exposing only the stable channel ID
+	// and title through the protocol's opt-in public projection. This plugin
+	// still supports the published SDK it currently depends on, so it composes
+	// the documented JSON shape locally instead of requiring a newer SDK.
+	var metadataObject map[string]json.RawMessage
+	if err := json.Unmarshal(metadata, &metadataObject); err != nil {
+		return protocol.MediaSource{}, "", adapter.Error("internal_error", "SOOP media could not be prepared")
+	}
+	publicTitle := strings.TrimSpace(info.Title)
+	if !validPublicSourceText(publicTitle, 4<<10) {
+		publicTitle = ""
+	}
+	publicMetadata, err := json.Marshal(struct {
+		ChannelID string `json:"channel_id"`
+		Title     string `json:"title,omitempty"`
+	}{ChannelID: info.LoginID, Title: publicTitle})
+	if err != nil {
+		return protocol.MediaSource{}, "", adapter.Error("internal_error", "SOOP media could not be prepared")
+	}
+	metadataObject["integrated_recorder_public_v1"] = publicMetadata
+	metadata, err = json.Marshal(metadataObject)
+	if err != nil {
+		return protocol.MediaSource{}, "", adapter.Error("internal_error", "SOOP media could not be prepared")
+	}
 	media := protocol.MediaSource{
 		Type:        "hls",
 		ManifestURL: manifestURL,
@@ -205,6 +231,18 @@ func (a *Adapter) mediaFor(ctx context.Context, info liveInfo, quality, streamPa
 		RefreshPolicy: &protocol.RefreshPolicy{OnHTTPStatus: []int{401, 403}},
 	}
 	return media, chosenLabel, nil
+}
+
+func validPublicSourceText(value string, maximum int) bool {
+	if len(value) > maximum || !utf8.ValidString(value) || strings.Contains(value, "://") || strings.ContainsAny(value, "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069") {
+		return false
+	}
+	for _, r := range value {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }
 
 func parseInput(raw json.RawMessage) (ChannelInput, error) {

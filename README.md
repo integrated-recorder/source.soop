@@ -36,7 +36,7 @@ SOOP의 browser player에서 더 높은 화질을 선택할 수 있어도, adapt
 | `account_username` | secret 설정 | 선택적 SOOP 계정 이름입니다. `account_password`와 함께 입력합니다. |
 | `account_password` | secret 설정 | 선택적 SOOP 계정 비밀번호입니다. `account_username`과 함께 입력합니다. |
 
-인증이 필요한 경우(`RESULT=-6`) adapter는 로그인 후 요청을 재시도합니다. stream 및 계정 secret은 Protocol v1 secret state mutation으로 channel/broadcast별 namespace에 저장되어 adapter process 재시작 후 refresh에 사용할 수 있습니다. 이를 media metadata나 오류 메시지에 넣지 않습니다. 서명된 manifest URL은 sensitive로 표시됩니다.
+인증이 필요한 경우(`RESULT=-6`) adapter는 로그인 후 요청을 재시도합니다. stream 및 계정 secret은 Protocol v1 secret state mutation으로 channel/broadcast별 namespace에 저장되어 adapter process 재시작 후 refresh에 사용할 수 있습니다. 이를 media metadata나 오류 메시지에 넣지 않습니다. 공개 channel projection에는 안정적인 SOOP login ID와 확인된 title만 포함하며 refresh identity는 private metadata envelope에 유지합니다. 서명된 manifest URL은 sensitive로 표시됩니다.
 
 플랫폼 오류, login 요구 또는 malformed response는 offline 상태가 아니라 오류입니다.
 

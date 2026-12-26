@@ -36,7 +36,7 @@ An experiment using a different egress for AID issuance returned a 1920×1080 st
 | `account_username` | Secret setting | Optional SOOP account username. Supply it with `account_password`. |
 | `account_password` | Secret setting | Optional SOOP account password. Supply it with `account_username`. |
 
-If an account is required (`RESULT=-6`), the adapter logs in and retries. Stream and account secrets are stored through Protocol v1 secret state mutations, namespaced by channel and broadcast so refresh can recover them after the adapter process restarts. They are not added to media metadata or error messages. Signed manifest URLs are marked sensitive.
+If an account is required (`RESULT=-6`), the adapter logs in and retries. Stream and account secrets are stored through Protocol v1 secret state mutations, namespaced by channel and broadcast so refresh can recover them after the adapter process restarts. They are not added to media metadata or error messages. Media metadata opts into the public channel projection with the stable SOOP login ID and known title. Refresh identity remains in the private metadata envelope. Signed manifest URLs are marked sensitive.
 
 Platform failures, login requirements, and malformed responses are errors, not offline status.
 
