@@ -258,8 +258,16 @@ func TestLoginCookieAndRequestForms(t *testing.T) {
 	if len(result.State) != 1 || result.State[0].Secrets["soop:streamer:24680:stream_password"] != "password-marker" || result.State[0].Secrets["soop:streamer:24680:account_username"] != "account" {
 		t.Fatal("refresh secret state was not scoped to the SOOP broadcast")
 	}
-	if strings.Contains(string(result.Media.Metadata), "password-marker") || strings.Contains(string(result.Media.Metadata), "account-secret") || strings.Contains(string(result.Media.Metadata), "aid-value") {
+	if strings.Contains(string(result.Media.Metadata), "password-marker") || strings.Contains(string(result.Media.Metadata), "account-secret") || strings.Contains(string(result.Media.Metadata), "aid-value") || strings.Contains(string(result.Media.Metadata), `"account"`) {
 		t.Fatal("source metadata contained a secret or signed AID")
+	}
+	var metadataEnvelope map[string]json.RawMessage
+	var publicMetadata struct {
+		ChannelID string `json:"channel_id"`
+		Title     string `json:"title"`
+	}
+	if err := json.Unmarshal(result.Media.Metadata, &metadataEnvelope); err != nil || json.Unmarshal(metadataEnvelope["integrated_recorder_public_v1"], &publicMetadata) != nil || publicMetadata.ChannelID != "streamer" || publicMetadata.Title != "SOOP title" {
+		t.Fatalf("SOOP public channel projection was missing or incorrect: %s", result.Media.Metadata)
 	}
 	if result.Media.SessionRef != "soop:streamer:24680" || result.Media.ArchivePolicy == nil || result.Media.ArchivePolicy.SourceURI != "sensitive" || result.Media.RefreshPolicy == nil || strings.Join(intsToStrings(result.Media.RefreshPolicy.OnHTTPStatus), ",") != "401,403" {
 		t.Fatal("resolved media policy or stable session reference was incorrect")
