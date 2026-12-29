@@ -98,12 +98,12 @@ func writeFrame(c net.Conn, data []byte) error {
 	return nil
 }
 
-func authorize(ctx context.Context, s Session, visitor string, ticket []byte) (*center.Credentials, error) {
+func authorize(ctx context.Context, s Session, cookie string, ticket []byte) (*center.Credentials, error) {
 	defer clear(ticket)
 	if !public(s.Gateway) || !public(s.Center) {
 		return nil, errAddress
 	}
-	if len(s.Channel) == 0 || len(s.Channel) > 25 || s.Broadcast == 0 || len(visitor) == 0 || len(ticket) == 0 || len(visitor) > 4096 || len(ticket) > 4096 {
+	if len(s.Channel) == 0 || len(s.Channel) > 25 || s.Broadcast == 0 || len(cookie) == 0 || len(ticket) == 0 || len(cookie) > 4096 || len(ticket) > 4096 {
 		return nil, errCertificate
 	}
 	guid, err := gateway.NewGUID()
@@ -113,7 +113,7 @@ func authorize(ctx context.Context, s Session, visitor string, ticket []byte) (*
 	stamp := uint32(time.Now().Unix())
 	var creds *center.Credentials
 	login, _ := gateway.LoginAndRequestCertificate(ctx, s.Gateway.String(),
-		gateway.NativeLoginFields{GUID: guid, Cookie: visitor, BJID: s.Channel}, stamp, gateway.InitialService6Counter(stamp),
+		gateway.NativeLoginFields{GUID: guid, Cookie: cookie, BJID: s.Channel}, stamp, gateway.InitialService6Counter(stamp),
 		gateway.CertTicketFields{SessionID: s.Broadcast, TicketType: 1, BJID: s.Channel, Category: s.Category, FanTicket: ticket},
 		func(body []byte) {
 			creds, err = center.ParseGatewayCredentials(body, guid, "log\x11\x06&\x06os\x06=\x06Linux\x12", s.Broadcast)
@@ -287,14 +287,20 @@ func allocate(c net.Conn, key, quality uint32) (route, error) {
 	return route{}, errCenter
 }
 
-// Open consumes the visitor's short-lived ticket. Only the issued Grid
+// Open consumes the short-lived ticket. Only the issued Grid
 // credentials survive the initial exchange, for bounded parent rediscovery.
-func Open(ctx context.Context, s Session, visitor string, ticket []byte) (io.ReadCloser, error) {
+func Open(ctx context.Context, s Session, cookie string, ticket []byte, streamPassword string) (io.ReadCloser, error) {
 	setup, cancel := context.WithTimeout(ctx, 9*time.Second)
 	defer cancel()
-	creds, err := authorize(setup, s, visitor, ticket)
+	creds, err := authorize(setup, s, cookie, ticket)
 	if err != nil {
 		return nil, err
+	}
+	if streamPassword != "" {
+		if err := creds.SetStreamPassword(streamPassword); err != nil {
+			creds.Close()
+			return nil, errDenied
+		}
 	}
 	first, err := discover(setup, s, creds)
 	if err != nil {

@@ -7,19 +7,25 @@ A first-party Source Plugin that connects SOOP live streams through Adapter Prot
 > [!WARNING]
 > **Status: Development / Experimental. Stable Plugin Registry distribution: No.**
 >
-> HLS can receive a lower resolution than the browser depending on AID issuance. Grid supports public H.264/AAC broadcasts only.
+> HLS can receive a lower resolution than the browser depending on AID issuance. Grid supports progressive H.264 and AAC-LC. Paid and subscriber-only broadcasts are unsupported.
 
 ## Record with Grid on Core v0.2.6
 
 The SOOP executable uses `media_stream` from the [Go SDK v0.5.0](https://github.com/integrated-recorder/adapter-sdk-go/releases/tag/v0.5.0). No Python or Streamlink runtime is required.
 
 1. Build the plugin as described below, register it with Core and open **New recording → SOOP Live**.
-2. Enter a channel ID or play URL in **Channel**. Choose **Transport → SOOP Grid (MPEG-TS)**. Including the broadcast number pins that particular show.
+2. Enter a channel ID or play URL in **Channel**. Choose **Transport → SOOP Grid (MPEG-TS)** for anonymous playback or **SOOP Grid (account)** for signed-in playback. Including a broadcast number pins that particular show.
 3. Start the recording. After stopping, open the recording to play, seek or download the original TS.
 
 For the API, use `{"adapter_id":"soop","input":{"channel":"CHANNEL_ID","transport":"grid"}}`. Existing requests and watch rules that omit the transport continue to use HLS.
 
-Grid uses anonymous public access only. The plugin rechecks access, broadcast identity and quality when opening the stream. `best` selects the original. A permission failure or a resolution mismatch stops the attempt without switching to HLS.
+### Signed-in Grid
+
+1. Under **Sources → SOOP Live → Configuration**, set **SOOP account username** and **SOOP account password**. This is shared adapter configuration. Check which Recorder users can use it.
+2. For manual recordings and watches, select **SOOP Grid (account)**, or set `transport` to `grid_account` in the API. Anonymous `grid` ignores SOOP account settings.
+3. Only for password-protected broadcasts, enter the separate **Stream password** (1–12 printable ASCII characters). Core's secret state holds one password per channel, bound to the account. Leave it blank to reuse it on the next protected show with that account and channel. Enter a new one to replace it. Omit the broadcast number when watching a channel across shows.
+
+After first-party login, the plugin checks the returned account identity and requests the current broadcast ticket. Age-restricted streams require SOOP to confirm verification. Complete any additional authentication with SOOP directly. The producer rechecks access, broadcast identity and quality before opening the stream. `best` selects the original. A permission failure or resolution mismatch stops the attempt without switching to HLS.
 
 The receiver muxes progressive H.264 and AAC-LC into MPEG-TS without re-encoding. It supplies PAT/PMT and inserts access unit delimiters when missing. Core stores the continuous stream as `mpegts_extent` units. On a parent change, the receiver compares recent frames to avoid writing repeated content and interrupts capture if continuity cannot be established.
 
@@ -45,8 +51,8 @@ An experiment using a different egress for AID issuance returned a 1920×1080 st
 | Field | Location | Description |
 | --- | --- | --- |
 | `channel` | Required input | SOOP login ID or a `play.sooplive.com`, `play.sooplive.co.kr`, or `play.afreecatv.com` URL. A URL may include a broadcast number as its second path segment. |
-| `transport` | Optional input | `hls` (default) or `grid` |
-| `stream_password` | Secret input | Optional password for a protected HLS broadcast. |
+| `transport` | Optional input | `hls` (default), `grid` (anonymous) or `grid_account` (signed in) |
+| `stream_password` | Secret input | Broadcast password for HLS or signed-in Grid. |
 | `quality` | Setting | Defaults to `best`. Supports `worst` or an available preset name/label. `auto` is not selectable. |
 | `account_username` | Secret setting | Optional SOOP account username. Supply it with `account_password`. |
 | `account_password` | Secret setting | Optional SOOP account password. Supply it with `account_username`. |
@@ -59,7 +65,9 @@ Platform failures, login requirements, and malformed responses are errors, not o
 
 HLS uses SOOP's live API, requests an AID and obtains the manifest from the returned RMD host's `broad_stream_assign.html`. Dynamic platform URLs must use HTTPS and a SOOP/Afreeca domain.
 
-Grid uses a separate anonymous watch request isolated from HLS login sessions. Access tickets stay out of stream references and metadata. Reception requires outbound TCP connections.
+Grid's anonymous Watch and signed-in sessions are isolated from HLS. The dedicated producer signs in independently and obtains a new broadcast ticket. The control process reuses an in-memory session for up to 15 minutes with unchanged credentials and checks the account identity each time. Cookies and tickets stay out of persisted state, stream references and metadata.
+
+The account password goes only to SOOP's HTTPS login endpoint. Native Grid TCP carries session material without an added TLS layer. Use a trusted network and use HTTPS for remote Recorder access.
 
 The executable reads Protocol v1 newline-delimited JSON from stdin and writes protocol frames only to stdout; diagnostics go to stderr. The plugin is a native executable and is not sandboxed.
 

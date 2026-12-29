@@ -28,7 +28,7 @@ func validGridNumber(s string) bool {
 }
 
 func gridRestricted() error {
-	return adapter.Error("grid_access_restricted", "SOOP Grid requires a public broadcast without a password or account")
+	return adapter.Error("grid_access_restricted", "anonymous SOOP Grid requires a public broadcast; choose SOOP Grid (account) for authorized account access")
 }
 
 func gridMode(name string, h int) (gridProfile, bool) {
@@ -110,32 +110,62 @@ func (p gridProfile) ref(id, bno string) string {
 
 func parseGridRef(ref string) (ChannelInput, gridProfile, error) {
 	parts := strings.SplitN(ref, ".", 5)
-	if len(parts) == 5 && parts[0] == "grid1" && validGridNumber(parts[3]) && len(parts[4]) <= 25 && validLoginID(parts[4]) {
+	if len(parts) == 5 && validGridNumber(parts[3]) && len(parts[4]) <= 25 && validLoginID(parts[4]) {
 		h, err := strconv.Atoi(parts[2])
-		if p, ok := gridMode(parts[1], h); ok && err == nil && p.ref(parts[4], parts[3]) == ref {
-			return ChannelInput{LoginID: parts[4], BroadcastNo: parts[3], Transport: "grid"}, p, nil
+		if p, ok := gridMode(parts[1], h); ok && err == nil && strconv.Itoa(h) == parts[2] {
+			ch := ChannelInput{LoginID: parts[4], BroadcastNo: parts[3], Transport: gridAccountMode}
+			switch {
+			case parts[0] == "grid1":
+				ch.Transport = "grid"
+			case parts[0] == "grid2":
+			case strings.HasPrefix(parts[0], "grid2p") && validRevision(parts[0][6:]):
+				ch.gridSlot = parts[0][6:]
+			default:
+				return ChannelInput{}, gridProfile{}, adapter.Error("invalid_media_metadata", "invalid SOOP Grid access mode")
+			}
+			return ch, p, nil
 		}
 	}
 	return ChannelInput{}, gridProfile{}, adapter.Error("invalid_media_metadata", "invalid SOOP Grid stream reference")
 }
 
-func (a *Adapter) resolveGrid(ctx context.Context, input ChannelInput, quality string) (liveInfo, protocol.MediaSource, bool, error) {
-	info, _, offline, err := a.client.gridInfo(ctx, input)
+func (a *Adapter) resolveGrid(ctx context.Context, input ChannelInput, quality string, creds accountCredentials, state []protocol.StateDocument) (string, protocol.ResolveResult, bool, error) {
+	live, offline, err := a.lookupGrid(ctx, input, creds, false)
 	if err != nil || offline {
-		return liveInfo{}, protocol.MediaSource{}, offline, err
+		return "", protocol.ResolveResult{}, offline, err
 	}
+	defer clear(live.ticket)
+	info := live.info
 	p, err := gridQuality(info.Presets, quality)
 	if err != nil {
-		return liveInfo{}, protocol.MediaSource{}, false, err
+		return "", protocol.ResolveResult{}, false, err
 	}
 	md, err := mediaMetadata(info, p.name)
 	if err != nil {
-		return liveInfo{}, protocol.MediaSource{}, false, invalidPlatformResponse()
+		return "", protocol.ResolveResult{}, false, invalidPlatformResponse()
 	}
-	return info, protocol.MediaSource{Type: "mpegts", StreamRef: p.ref(info.LoginID, info.BroadcastNo), SessionRef: sessionRef(info.LoginID, info.BroadcastNo), Metadata: md}, false, nil
+	ref := p.ref(info.LoginID, info.BroadcastNo)
+	var mutations []protocol.StateMutation
+	if input.Transport == gridAccountMode {
+		mode := "grid2"
+		if info.PasswordNeeded {
+			var revision string
+			revision, mutations, err = bindPassword(state, info.LoginID, creds.username, input.StreamPassword)
+			if err != nil {
+				return "", protocol.ResolveResult{}, false, err
+			}
+			mode += "p" + revision
+		} else if input.StreamPassword != "" {
+			return "", protocol.ResolveResult{}, false, adapter.Error("invalid_input", "this SOOP broadcast does not require a broadcast password")
+		}
+		ref = mode + strings.TrimPrefix(ref, "grid1")
+	}
+	media := protocol.MediaSource{Type: "mpegts", StreamRef: ref, SessionRef: sessionRef(info.LoginID, info.BroadcastNo), Metadata: md}
+	return info.Title, protocol.ResolveResult{Media: media, State: mutations}, false, nil
 }
 
-func (a *Adapter) gridMetadata(ctx context.Context, current protocol.MediaSource) (protocol.MetadataResult, error) {
+func (a *Adapter) gridMetadata(ctx context.Context, params protocol.MetadataParams) (protocol.MetadataResult, error) {
+	current := params.Current
 	ch, p, err := parseGridRef(current.StreamRef)
 	if err != nil {
 		return protocol.MetadataResult{}, err
@@ -144,14 +174,19 @@ func (a *Adapter) gridMetadata(ctx context.Context, current protocol.MediaSource
 	if err != nil || md.Channel != ch.LoginID || md.BNO != ch.BroadcastNo || md.Quality != p.name || current.SessionRef != sessionRef(ch.LoginID, ch.BroadcastNo) {
 		return protocol.MetadataResult{}, adapter.Error("invalid_media_metadata", "SOOP Grid session does not match its source")
 	}
-	info, _, offline, err := a.client.gridInfo(ctx, ch)
+	creds, _, err := resolveOptions(params.Configuration, params.Secrets)
 	if err != nil {
 		return protocol.MetadataResult{}, err
 	}
-	if offline || info.Title == "" {
+	live, offline, err := a.lookupGrid(ctx, ch, creds, false)
+	if err != nil {
+		return protocol.MetadataResult{}, err
+	}
+	defer clear(live.ticket)
+	if offline || live.info.Title == "" || live.info.PasswordNeeded != (ch.gridSlot != "") {
 		return protocol.MetadataResult{}, platformFailure()
 	}
-	return protocol.MetadataResult{Metadata: protocol.StreamMetadata{Title: &info.Title}}, nil
+	return protocol.MetadataResult{Metadata: protocol.StreamMetadata{Title: &live.info.Title}}, nil
 }
 
 func (a *Adapter) OpenMediaStream(ctx context.Context, params protocol.MediaOpenParams) (io.ReadCloser, error) {
@@ -162,24 +197,40 @@ func (a *Adapter) OpenMediaStream(ctx context.Context, params protocol.MediaOpen
 	if err != nil {
 		return nil, err
 	}
-	info, category, offline, err := a.client.gridInfo(ctx, ch)
+	creds, _, err := resolveOptions(params.Configuration, params.Secrets)
 	if err != nil {
 		return nil, err
 	}
+	if ch.gridSlot != "" {
+		saved, ok := savedPassword(params.State, ch.LoginID, creds.username)
+		if !ok || saved.Revision != ch.gridSlot {
+			return nil, adapter.Error("stream_password_required", "SOOP channel password settings changed; resolve the channel again")
+		}
+		ch.StreamPassword = saved.Password
+	}
+	live, offline, err := a.lookupGrid(ctx, ch, creds, true)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(live.ticket)
 	if offline {
 		return nil, adapter.Error("channel_offline", "SOOP channel is offline")
 	}
-	current, err := gridQuality(info.Presets, p.name)
+	if live.info.PasswordNeeded != (ch.StreamPassword != "") {
+		return nil, adapter.Error("stream_password_required", "SOOP channel protection changed; resolve the channel again")
+	}
+	current, err := gridQuality(live.info.Presets, p.name)
 	if err != nil || current != p {
 		return nil, adapter.Error("grid_quality_changed", "SOOP Grid quality changed, resolve again")
 	}
-	n, _ := strconv.ParseUint(info.BroadcastNo, 10, 32)
-	s := grid.Session{Channel: info.LoginID, Broadcast: uint32(n), Category: category, Quality: p.code, Height: p.height}
-	visitor, ticket, err := a.client.watchGrid(ctx, info, &s)
-	if err != nil {
-		return nil, err
+	live.session.Quality, live.session.Height = p.code, p.height
+	if ch.Transport == "grid" {
+		live.cookie, live.ticket, err = a.client.watchGrid(ctx, live.info, &live.session)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return grid.Open(ctx, s, visitor, ticket)
+	return grid.Open(ctx, live.session, live.cookie, live.ticket, ch.StreamPassword)
 }
 
 func publicGridAllowed(ch map[string]json.RawMessage) bool {

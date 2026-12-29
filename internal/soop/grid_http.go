@@ -23,7 +23,27 @@ func (c *platformClient) anonymous() *platformClient {
 	return &platformClient{http: &hc, endpoints: c.endpoints}
 }
 
-func (c *platformClient) gridInfo(ctx context.Context, ch ChannelInput) (liveInfo, string, bool, error) {
+type gridLive struct {
+	info    liveInfo
+	session grid.Session
+	cookie  string
+	ticket  []byte
+}
+
+func (a *Adapter) lookupGrid(ctx context.Context, ch ChannelInput, creds accountCredentials, opening bool) (gridLive, bool, error) {
+	if ch.Transport == gridAccountMode {
+		if opening {
+			// A producer obtains its own grant and keeps no login session
+			// after the HTTP bootstrap.
+			var producer gridAccountSession
+			return producer.fetch(ctx, a.client, ch, creds)
+		}
+		return a.account.fetch(ctx, a.client, ch, creds)
+	}
+	return a.client.anonymous().gridInfo(ctx, ch)
+}
+
+func (c *platformClient) gridInfo(ctx context.Context, ch ChannelInput) (gridLive, bool, error) {
 	form := commonForm()
 	form.Set("type", "live")
 	form.Set("bid", ch.LoginID)
@@ -31,31 +51,47 @@ func (c *platformClient) gridInfo(ctx context.Context, ch ChannelInput) (liveInf
 	if ch.BroadcastNo != "" {
 		form.Set("bno", ch.BroadcastNo)
 	}
-	reply, err := c.anonymous().postPlayer(ctx, form)
+	reply, err := c.postPlayer(ctx, form)
 	if err != nil {
-		return liveInfo{}, "", false, err
+		return gridLive{}, false, err
 	}
 	if reply.result == nil {
-		return liveInfo{}, "", false, invalidPlatformResponse()
+		return gridLive{}, false, invalidPlatformResponse()
 	}
 	state, err := classifyLiveReply(reply)
 	if err != nil || state == "offline" {
-		return liveInfo{}, "", state == "offline", err
+		return gridLive{}, state == "offline", err
 	}
 	id := stringField(reply.channel, "BJID")
 	bno := stringField(reply.channel, "BNO")
-	if !validLoginID(id) || !validGridNumber(bno) || !strings.EqualFold(id, ch.LoginID) || ch.BroadcastNo != "" && ch.BroadcastNo != bno {
-		return liveInfo{}, "", false, adapter.Error("broadcast_changed", "SOOP broadcast identity changed")
+	if len(id) > 25 || !validLoginID(id) || !validGridNumber(bno) || !strings.EqualFold(id, ch.LoginID) || ch.BroadcastNo != "" && ch.BroadcastNo != bno {
+		return gridLive{}, false, adapter.Error("broadcast_changed", "SOOP broadcast identity changed")
 	}
-	if !publicGridAllowed(reply.channel) {
-		return liveInfo{}, "", false, gridRestricted()
+	var protected bool
+	if ch.Transport == gridAccountMode {
+		protected, err = checkGridAccess(reply.channel)
+		if err != nil {
+			return gridLive{}, false, err
+		}
+	} else if !publicGridAllowed(reply.channel) {
+		return gridLive{}, false, gridRestricted()
 	}
 	category := stringField(reply.channel, "CATE")
 	title := stringField(reply.channel, "TITLE")
 	if _, err = strconv.ParseUint(category, 10, 32); err != nil || !validTitle(title) {
-		return liveInfo{}, "", false, invalidPlatformResponse()
+		return gridLive{}, false, invalidPlatformResponse()
 	}
-	return liveInfo{LoginID: id, BroadcastNo: bno, Title: title, Presets: extractPresets(reply.channel)}, category, false, nil
+	n, _ := strconv.ParseUint(bno, 10, 32)
+	live := gridLive{
+		info:    liveInfo{LoginID: id, BroadcastNo: bno, Title: title, Presets: extractPresets(reply.channel), PasswordNeeded: protected},
+		session: grid.Session{Channel: id, Broadcast: uint32(n), Category: category},
+	}
+	if ch.Transport == gridAccountMode {
+		if err = c.accountGrant(reply.channel, &live); err != nil {
+			return gridLive{}, false, err
+		}
+	}
+	return live, false, nil
 }
 
 func (c *platformClient) visitor(ctx context.Context, id string) (string, error) {
@@ -138,7 +174,7 @@ func (c *platformClient) watchGrid(ctx context.Context, info liveInfo, s *grid.S
 		return "", nil, invalidPlatformResponse()
 	}
 	var ticket string
-	if json.Unmarshal(data["fan_ticket"], &ticket) != nil || len(ticket) == 0 || len(ticket) > 4096 || strings.IndexFunc(ticket, func(r rune) bool { return r < 32 || r == 127 }) >= 0 {
+	if json.Unmarshal(data["fan_ticket"], &ticket) != nil || !validGridTicket(ticket) {
 		return "", nil, invalidPlatformResponse()
 	}
 	return visitor, []byte(ticket), nil

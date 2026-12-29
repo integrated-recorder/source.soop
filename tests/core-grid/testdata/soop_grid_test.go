@@ -164,11 +164,33 @@ func TestSOOPGridAcceptance(t *testing.T) {
 	t.Log("Isolated Core 0.2.6 and SOOP plugin ready")
 	chrome := func(id, checksum string) []byte {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 130*time.Second)
+		account := os.Getenv("IR_SOOP_ACCOUNT_ACCEPTANCE") == "1"
+		timeout := 130 * time.Second
+		if account && id == "" {
+			timeout = 12 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		browser := exec.CommandContext(ctx, "node", os.Getenv("IR_SOOP_BROWSER_SCRIPT"))
 		browser.Env = append(os.Environ(), "IR_BROWSER_BASE="+base, "IR_BROWSER_ID="+id, "IR_BROWSER_PASSWORD="+pass, "IR_BROWSER_SHA256="+checksum)
 		browser.Stderr = io.Discard
+		if account {
+			// Do not pass debug, tracing, proxy, or unrelated environment
+			// variables into the headed browser process.
+			browser.Env = nil
+			for _, key := range []string{"PATH", "HOME", "TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "LANG", "LC_ALL"} {
+				if value, ok := os.LookupEnv(key); ok {
+					browser.Env = append(browser.Env, key+"="+value)
+				}
+			}
+			browser.Env = append(browser.Env,
+				"IR_CORE_ROOT="+os.Getenv("IR_CORE_ROOT"),
+				"IR_SOOP_ACCOUNT_ACCEPTANCE=1",
+				"IR_SOOP_PUBLIC_CHANNEL="+channel,
+				"IR_BROWSER_BASE="+base, "IR_BROWSER_ID="+id,
+				"IR_BROWSER_PASSWORD="+pass, "IR_BROWSER_SHA256="+checksum)
+			browser.Stderr = os.Stderr
+		}
 		output, e := browser.Output()
 		if e != nil {
 			t.Fatalf("Chrome verification failed: %s", strings.TrimSpace(string(output)))

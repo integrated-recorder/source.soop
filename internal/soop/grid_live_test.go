@@ -11,6 +11,27 @@ import (
 	"github.com/integrated-recorder/adapter-sdk-go/protocol"
 )
 
+// Opt in only for a pinned show independently listed as age-restricted.
+// Use the same target in TestSOOPGridAcceptance with account mode enabled.
+func TestGridAnonymousGate(t *testing.T) {
+	channel := os.Getenv("IR_SOOP_AGE_CHANNEL")
+	if channel == "" {
+		t.Skip("IR_SOOP_AGE_CHANNEL is unset")
+	}
+	ch, err := ParseChannelInput(channel)
+	if err != nil || !validGridNumber(ch.BroadcastNo) {
+		t.Fatal("a pinned SOOP play URL is required for the access comparison")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	input, _ := json.Marshal(inputFields{Channel: channel, Transport: "grid"})
+	r, err := NewAdapter().Resolve(ctx, protocol.ResolveParams{Input: input})
+	if !hasErrorCode(err, "authentication_required") || r.Media.StreamRef != "" || r.Media.ManifestURL != "" {
+		t.Fatal("anonymous access did not return an explicit login requirement")
+	}
+	t.Log("Anonymous Grid returned authentication_required without a media source")
+}
+
 // The default suite is offline. Use only a currently public broadcast
 // for which the operator has permission. Never print session material.
 func TestPublicGridLive(t *testing.T) {

@@ -16,6 +16,7 @@ type ChannelInput struct {
 	BroadcastNo    string
 	Transport      string
 	StreamPassword string
+	gridSlot       string
 }
 
 func ParseChannelInput(raw string) (ChannelInput, error) {

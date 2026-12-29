@@ -23,6 +23,9 @@ def run(args, cwd=None, env=None, capture=False):
 def main():
     if os.environ.get("IR_SOOP_CORE_ACCEPTANCE") != "1":
         sys.exit("Set IR_SOOP_CORE_ACCEPTANCE=1 to opt in to a public SOOP recording.")
+    account = os.environ.get("IR_SOOP_ACCOUNT_ACCEPTANCE", "")
+    if account not in ("", "1"):
+        sys.exit("Set IR_SOOP_ACCOUNT_ACCEPTANCE=1 to opt in to account mode, or unset it.")
     channel = os.environ.get("IR_SOOP_PUBLIC_CHANNEL", "")
     if not re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,24}|https://play\.sooplive\.(?:com|co\.kr)/[A-Za-z0-9_][A-Za-z0-9_.-]{0,24}(?:/[1-9][0-9]{0,9})?/?)", channel):
         sys.exit("Set IR_SOOP_PUBLIC_CHANNEL to an authorized public live channel.")
@@ -39,6 +42,10 @@ def main():
                           "github.com/integrated-recorder/adapter-sdk-go"], SOURCE, env, True))
     if sdk.get("Version") != "v0.5.0" or sdk.get("Replace"):
         sys.exit("SOOP must use the released Adapter SDK v0.5.0 without a replacement.")
+    if env.get("IR_SOOP_AGE_CHANNEL"):
+        if account != "1" or env["IR_SOOP_AGE_CHANNEL"] != channel:
+            sys.exit("Use the same pinned show in account mode for the access comparison.")
+        run(["go", "test", "-count=1", "-v", "-run", "^TestGridAnonymousGate$", "./internal/soop"], SOURCE, env)
     with tempfile.TemporaryDirectory(prefix="ir-soop-grid-") as tmp:
         temp = Path(tmp).resolve()
         # Match the release workflow. The checked-in static UI can predate
@@ -60,7 +67,7 @@ def main():
                    IR_SOOP_CORE_BUILD_TIME=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         run(["go", "test", "-buildvcs=false", "-p", "3",
              "./internal/runtimehost/bootstrap", "-run", "^TestSOOPGridAcceptance$",
-             "-count=1", "-v", "-timeout", "15m"], core, env)
+             "-count=1", "-v", "-timeout", "35m" if account else "15m"], core, env)
 
 
 if __name__ == "__main__":
