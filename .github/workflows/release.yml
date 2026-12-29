@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the release tag, main history and notes
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "${GITHUB_REF}^{commit}")"
+          git merge-base --is-ancestor HEAD origin/main
+          test -s "docs/RELEASE_NOTES_${GITHUB_REF_NAME}.md"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.1'
+      - name: Test and build verified Linux executables
+        run: |
+          go mod download
+          go mod verify
+          go test -count=1 -timeout=10m ./...
+          bash scripts/build-linux.sh dist "${GITHUB_REF_NAME#v}"
+      - name: Sign build provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: 'dist/*'
+      - name: Publish stable GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/notes.md"
+          cp "docs/RELEASE_NOTES_${GITHUB_REF_NAME}.md" "$notes"
+          printf '\nBuilt from `%s`.\n' "$(git rev-parse HEAD)" >> "$notes"
+          gh release create "$GITHUB_REF_NAME" dist/integrated-recorder-adapter-soop_linux_{amd64,arm64} dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "$GITHUB_REF_NAME" --notes-file "$notes"

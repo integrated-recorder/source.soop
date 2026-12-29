@@ -4,8 +4,8 @@
 
 A first-party Source Plugin that connects SOOP live streams through Adapter Protocol v1.
 
-> [!WARNING]
-> **Status: Development / Experimental. Stable Plugin Registry distribution: No.**
+> [!IMPORTANT]
+> **SOOP Live v0.2.0** supports Linux amd64 and arm64. Grid recording requires Core v0.2.6 or later.
 >
 > HLS can receive a lower resolution than the browser depending on AID issuance. Grid supports progressive H.264 and AAC-LC. Paid and subscriber-only broadcasts are unsupported.
 
@@ -13,7 +13,7 @@ A first-party Source Plugin that connects SOOP live streams through Adapter Prot
 
 The SOOP executable uses `media_stream` from the [Go SDK v0.5.0](https://github.com/integrated-recorder/adapter-sdk-go/releases/tag/v0.5.0). No Python or Streamlink runtime is required.
 
-1. Build the plugin as described below, register it with Core and open **New recording → SOOP Live**.
+1. Open **Plugins → Refresh Registry → SOOP Live → Install**. Enable the source if disabled, then open **New recording → SOOP Live**.
 2. Enter a channel ID or play URL in **Channel**. Choose **Transport → SOOP Grid (MPEG-TS)** for anonymous playback or **SOOP Grid (account)** for signed-in playback. Including a broadcast number pins that particular show.
 3. Start the recording. After stopping, open the recording to play, seek or download the original TS.
 
@@ -44,7 +44,7 @@ Core manages recording, storage, the metadata timeline, VOD and archive integrit
 
 Even when the browser player can select a higher quality, the adapter may receive a lower-quality manifest assignment depending on the AID issuance route and egress conditions. A resolution observed on one broadcast is not presented as a general limit.
 
-An experiment using a different egress for AID issuance returned a 1920×1080 stream. This shows a possible route, not a general fix. Work is underway to investigate separating AID-issuance egress. Proxying every media segment is not an established solution. Until quality selection is resolved, this plugin is not considered ready for stable official Registry distribution.
+To request the original resolution on a supported broadcast, select **SOOP Grid** and `best`. Grid rejects a stream if its video height differs from the selected profile. HLS quality assignment is unchanged.
 
 ## Inputs and settings
 
@@ -81,7 +81,7 @@ GOWORK=off go build -o integrated-recorder-adapter-soop ./cmd/integrated-recorde
 
 For a public broadcast you have permission to record, run `IR_SOOP_PUBLIC_CHANNEL=CHANNEL_ID GOWORK=off go test -count=1 -run '^TestPublicGridLive$' ./internal/soop` to check reception. The [Core + Chrome acceptance test](tests/core-grid/README.md) also checks recording, playback, seeking and original integrity.
 
-This repository uses the [Adapter SDK for Go](https://github.com/integrated-recorder/adapter-sdk-go). See the [Plugin Registry](https://github.com/integrated-recorder/plugin-registry) for distribution status and releases. There is no stable official Registry distribution at this time.
+The [GitHub Release](https://github.com/integrated-recorder/source.soop/releases/latest) includes Linux executables and `SHA256SUMS`. The [official Plugin Registry](https://integrated-recorder.github.io/plugin-registry/catalog-v3.json) lists approved versions and hashes.
 
 ## SOOP Native Grid Streamlink plugin
 

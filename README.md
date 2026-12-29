@@ -4,16 +4,16 @@
 
 SOOP live stream을 Adapter Protocol v1로 연결하는 first-party Source Plugin입니다.
 
-> [!WARNING]
-> **상태: 개발 / 실험 중. Stable Plugin Registry 배포: 아니요.**
+> [!IMPORTANT]
+> **SOOP Live v0.2.0**은 Linux amd64와 arm64에서 사용할 수 있습니다. Grid 녹화에는 Core v0.2.6 이상이 필요합니다.
 >
 > HLS는 AID 발급 경로에 따라 브라우저보다 낮은 해상도를 받을 수 있습니다. Grid는 프로그레시브 H.264와 AAC-LC를 지원합니다. 유료·구독자 전용 방송은 지원하지 않습니다.
 
 ## Core v0.2.6에서 Grid로 녹화하기
 
-이 브랜치의 SOOP 플러그인은 [Go SDK v0.5.0](https://github.com/integrated-recorder/adapter-sdk-go/releases/tag/v0.5.0)의 `media_stream`을 사용합니다. Python이나 Streamlink를 따로 실행할 필요가 없습니다.
+SOOP 플러그인은 [Go SDK v0.5.0](https://github.com/integrated-recorder/adapter-sdk-go/releases/tag/v0.5.0)의 `media_stream`을 사용합니다. Python이나 Streamlink를 따로 실행할 필요가 없습니다.
 
-1. 아래 빌드 명령으로 만든 플러그인을 Core에 등록하고 **새 녹화 → SOOP Live**를 선택합니다.
+1. **플러그인 → Registry 새로고침 → SOOP Live → 설치**를 누릅니다. 소스가 비활성화된 경우 활성화한 후 **새 녹화 → SOOP Live**를 선택합니다.
 2. **Channel**에 채널 ID 또는 재생 URL을 입력합니다. 방송 번호까지 입력하면 다른 방송으로 바뀔 때 시작을 거부합니다. **Transport**에서 공개 방송은 **SOOP Grid (MPEG-TS)**, 계정으로 시청할 방송은 **SOOP Grid (account)**를 선택합니다.
 3. 녹화를 시작합니다. 녹화 종료 후 상세 화면에서 재생·탐색하거나 원본 TS를 내려받을 수 있습니다.
 
@@ -44,7 +44,7 @@ Core가 watch 주기를 제어하며 recording, segment 보관, metadata timelin
 
 SOOP의 browser player에서 더 높은 화질을 선택할 수 있어도, adapter가 AID를 발급받는 경로와 egress 조건에 따라 더 낮은 화질의 manifest assignment를 받을 수 있습니다. 특정 방송의 해상도를 일반적인 제한으로 단정하지 않습니다.
 
-실험 중 AID 발급을 다른 egress로 보냈을 때 1920×1080 stream을 받은 사례가 있었지만, 이는 가능한 경로를 보여준 관찰이지 일반적인 해결책은 아닙니다. 현재 AID 발급 egress만 분리하는 방법을 조사하고 있습니다. 모든 media segment를 proxy하는 방식은 확정된 해결책이 아닙니다. 이 품질 선택 문제가 해결되기 전까지 stable official Registry 배포 대상으로 간주하지 않습니다.
+원본 해상도가 필요하면 지원되는 방송에서 **SOOP Grid**와 `best`를 선택하세요. Grid는 실제 영상 높이가 요청한 화질과 다르면 녹화를 시작하지 않습니다. 기존 HLS의 화질 배정 방식은 그대로 유지됩니다.
 
 ## 입력과 설정
 
@@ -81,7 +81,7 @@ GOWORK=off go build -o integrated-recorder-adapter-soop ./cmd/integrated-recorde
 
 녹화 권한이 있는 공개 라이브로 수신만 확인하려면 `IR_SOOP_PUBLIC_CHANNEL=CHANNEL_ID GOWORK=off go test -count=1 -run '^TestPublicGridLive$' ./internal/soop`를 실행하세요. [Core + Chrome 실방송 시험](tests/core-grid/README.md)은 녹화 생성부터 재생, 탐색, 원본 대조까지 검증합니다.
 
-이 저장소는 [Adapter SDK for Go](https://github.com/integrated-recorder/adapter-sdk-go)를 사용합니다. 배포 상태와 release는 [Plugin Registry](https://github.com/integrated-recorder/plugin-registry)에서 확인하세요. 현재 stable official Registry 배포는 없습니다.
+[GitHub Release](https://github.com/integrated-recorder/source.soop/releases/latest)에서 Linux 실행 파일과 `SHA256SUMS`를, [공식 Plugin Registry](https://integrated-recorder.github.io/plugin-registry/catalog-v3.json)에서 승인된 버전과 해시를 확인할 수 있습니다.
 
 ## SOOP Native Grid Streamlink 플러그인
 
