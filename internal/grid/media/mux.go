@@ -254,12 +254,14 @@ func (m *Mux) preroll(stamp uint64, size int) error {
 }
 
 func (m *Mux) writeVideo(d, p uint64, prefix, payload []byte) error {
-	if m.lastPCR != 0 {
-		if d <= m.lastPCR || d-m.lastPCR > 180000 {
+	last := m.lastPCR
+	if last != 0 {
+		if d <= last || d-last > 180000 {
 			return errClock
 		}
-		for t := m.lastPCR + 9000; t < d; t += 9000 {
-			if e := m.ts.pcrOnly(t); e != nil {
+		for d-last > 9000 {
+			last += 9000
+			if e := m.ts.pcrOnly(last); e != nil {
 				return e
 			}
 		}
@@ -267,6 +269,15 @@ func (m *Mux) writeVideo(d, p uint64, prefix, payload []byte) error {
 	if d-m.lastTable >= 45000 {
 		if e := m.ts.tables(); e != nil {
 			return e
+		}
+		// A large picture can place the next PCR beyond the reader's
+		// lookahead. Sample the transport clock one 90 kHz tick before
+		// the PES clock so this boundary is verifiable without reading
+		// the whole picture. Never repeat a clock or change PTS/DTS.
+		if last != 0 && d-last > 1 {
+			if e := m.ts.pcrOnly(d - 1); e != nil {
+				return e
+			}
 		}
 		m.lastTable = d
 	}

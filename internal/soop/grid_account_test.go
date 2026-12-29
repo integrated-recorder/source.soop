@@ -126,6 +126,26 @@ func TestAccountGridSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestAccountGridRechecksRestrictedOriginalAtOpen(t *testing.T) {
+	a, f := newAccountFixture(t)
+	ctx, secrets := context.Background(), fakeGridAccount()
+	restricted := strings.Replace(nativeGridLive, `"GRADE":"0"`, `"GRADE":"19","ACHK":"1"`, 1)
+	f.live = strings.Replace(restricted, `"label":"1080p"}`, `"label":"1440p"},{"name":"hd8k","label":"1080p"}`, 1)
+	r, err := a.Resolve(ctx, protocol.ResolveParams{Input: raw(accountGridInput), Secrets: secrets})
+	if err != nil || r.Media.StreamRef != "grid2.original.1440.123.caster" {
+		t.Fatal("authorized original was not selected", err)
+	}
+	open := protocol.MediaOpenParams{Type: "mpegts", StreamRef: r.Media.StreamRef, Secrets: secrets}
+	f.live = strings.Replace(f.live, `"ACHK":"1"`, `"ACHK":"0"`, 1)
+	if _, err := a.OpenMediaStream(ctx, open); !hasErrorCode(err, "age_verification_required") {
+		t.Fatal("opening must recheck age authorization", err)
+	}
+	f.live = restricted
+	if _, err := a.OpenMediaStream(ctx, open); !hasErrorCode(err, "grid_quality_changed") {
+		t.Fatal("opening must not silently accept a lower resolution", err)
+	}
+}
+
 func TestAccountGridAccessFailures(t *testing.T) {
 	for _, tc := range []struct{ name, from, to, code string }{
 		{"redirect", "", "", "authentication_required"},

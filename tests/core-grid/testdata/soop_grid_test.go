@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -186,6 +187,7 @@ func TestSOOPGridAcceptance(t *testing.T) {
 			browser.Env = append(browser.Env,
 				"IR_CORE_ROOT="+os.Getenv("IR_CORE_ROOT"),
 				"IR_SOOP_ACCOUNT_ACCEPTANCE=1",
+				"IR_SOOP_EXPECTED_RESOLUTION="+os.Getenv("IR_SOOP_EXPECTED_RESOLUTION"),
 				"IR_SOOP_PUBLIC_CHANNEL="+channel,
 				"IR_BROWSER_BASE="+base, "IR_BROWSER_ID="+id,
 				"IR_BROWSER_PASSWORD="+pass, "IR_BROWSER_SHA256="+checksum)
@@ -217,8 +219,8 @@ func TestSOOPGridAcceptance(t *testing.T) {
 			Count     int                   `json:"segment_count"`
 		}
 		code, err = requestRuntimeJSON(client, base, "GET", "/api/recordings/"+rec.ID, nil, &detail)
-		if err != nil || code != 200 || detail.State == domain.StateInterrupted {
-			t.Fatal("recording interrupted or unavailable")
+		if err != nil || code != http.StatusOK || detail.State != domain.StateRecording {
+			t.Fatalf("capture ended before manual stop (HTTP %d, error %T, state %q, units %d, elapsed %s)", code, err, detail.State, detail.Count, time.Since(start).Round(time.Millisecond))
 		}
 		if detail.Count >= 2 && time.Since(start) >= 65*time.Second {
 			if detail.AdapterID != "soop" || detail.UnitKind != domain.UnitMPEGTS {
@@ -233,8 +235,13 @@ func TestSOOPGridAcceptance(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	code, err = requestRuntimeJSON(client, base, "POST", "/api/recordings/"+rec.ID+"/stop", map[string]any{}, nil)
-	if err != nil || code != 200 {
-		t.Fatal("stop failed")
+	if err != nil || code != http.StatusOK {
+		var after struct {
+			State domain.RecordingState `json:"state"`
+			Count int                   `json:"segment_count"`
+		}
+		status, readErr := requestRuntimeJSON(client, base, "GET", "/api/recordings/"+rec.ID, nil, &after)
+		t.Fatalf("stop failed (HTTP %d, error %T), status check (HTTP %d, error %T, state %q, units %d)", code, err, status, readErr, after.State, after.Count)
 	}
 	stopped = true
 	waitRuntimeRecordingState(t, client, base, rec.ID, domain.StateStopped, 45*time.Second)
@@ -283,6 +290,9 @@ func TestSOOPGridAcceptance(t *testing.T) {
 		if s.Type == "video" && s.Codec == "h264" && s.Width > 0 && s.Height > 0 {
 			video = true
 			t.Logf("Original H.264 %dx%d, %d bytes", s.Width, s.Height, n)
+			if want := os.Getenv("IR_SOOP_EXPECTED_RESOLUTION"); want != "" && want != fmt.Sprintf("%dx%d", s.Width, s.Height) {
+				t.Fatalf("original resolution differs from requested %s", want)
+			}
 		}
 		if s.Type == "audio" && s.Codec == "aac" {
 			audio = true

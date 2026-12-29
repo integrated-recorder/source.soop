@@ -26,6 +26,9 @@ def main():
     account = os.environ.get("IR_SOOP_ACCOUNT_ACCEPTANCE", "")
     if account not in ("", "1"):
         sys.exit("Set IR_SOOP_ACCOUNT_ACCEPTANCE=1 to opt in to account mode, or unset it.")
+    expected = os.environ.get("IR_SOOP_EXPECTED_RESOLUTION", "")
+    if expected and not re.fullmatch(r"[1-9][0-9]{1,4}x[1-9][0-9]{1,4}", expected):
+        sys.exit("Use WIDTHxHEIGHT for IR_SOOP_EXPECTED_RESOLUTION, for example 2560x1440.")
     channel = os.environ.get("IR_SOOP_PUBLIC_CHANNEL", "")
     if not re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,24}|https://play\.sooplive\.(?:com|co\.kr)/[A-Za-z0-9_][A-Za-z0-9_.-]{0,24}(?:/[1-9][0-9]{0,9})?/?)", channel):
         sys.exit("Set IR_SOOP_PUBLIC_CHANNEL to an authorized public live channel.")

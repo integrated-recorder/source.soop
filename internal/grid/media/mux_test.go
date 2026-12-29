@@ -348,6 +348,56 @@ func checkPayloads(t *testing.T, src, dst []pesUnit) {
 	}
 }
 
+func TestPeriodicTablesBeforeLargeVideoPictures(t *testing.T) {
+	var out bytes.Buffer
+	m := NewMux(&out)
+	if err := m.ts.tables(); err != nil {
+		t.Fatal(err)
+	}
+	m.lastTable = 90000
+	// 16 Mbit/s at 30 fps can put more than 64 KiB between two video
+	// headers. Exercise only the TS packetizer, using opaque PES payloads.
+	payload := bytes.Repeat([]byte{0x55}, 72<<10)
+	for i := uint64(0); i <= 31; i++ {
+		dts := 90000 + 3000*i
+		if err := m.writeVideo(dts, dts, nil, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.output.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	data := out.Bytes()
+	checkTransport(t, data)
+	// Core v0.2.6 validates two increasing PCR samples within its
+	// bounded lookahead before it splits at a repeated PAT.
+	const lookahead = 64 << 10
+	for off := 188; off+lookahead <= len(data); off += 188 {
+		if data[off+1]&0x5f != 0x40 || data[off+2] != 0 {
+			continue
+		}
+		clocks := 0
+		for pos := off; pos+188 <= off+lookahead; pos += 188 {
+			p := data[pos : pos+188]
+			if p[1]&31 == 1 && p[2] == 0 && p[3]&0x20 != 0 && p[4] >= 7 && p[5]&0x10 != 0 {
+				clocks++
+			}
+		}
+		if clocks < 2 {
+			t.Fatalf("periodic PAT at %d only exposes %d PCR samples", off, clocks)
+		}
+	}
+	units := readFixture(t, data)
+	if len(units) != 32 {
+		t.Fatal("unexpected picture count")
+	}
+	for i, u := range units {
+		if u.dts != 90000+uint64(i)*3000 || u.pts != u.dts || !bytes.Equal(u.data, payload) {
+			t.Fatalf("changed picture or timestamp at index %d", i)
+		}
+	}
+}
+
 func TestPictureOrder(t *testing.T) {
 	seq := spsInfo{logFrame: 4, pocType: 0, logPOC: 4}
 	mk := func(frame, lsb uint32, idr, ref bool) picture {
