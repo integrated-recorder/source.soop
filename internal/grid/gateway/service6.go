@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/integrated-recorder/source.soop/tests/grid-poc/internal/wirehash"
+	"github.com/integrated-recorder/source.soop/internal/grid/wirehash"
 )
 
 const (

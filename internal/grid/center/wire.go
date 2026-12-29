@@ -1,8 +1,8 @@
-// Package iss implements the current candidate's CenterSocket framing.
+// Package center implements SOOP's CenterSocket framing.
 // Candidate SHA-256: 98a1741b2368be33e25958a46443760663ff8da225c742aabac16d625297709b.
 // CenterSocket vtable +8 resolves to VA 0x140276b00. It writes a 20-byte
 // header: command, zero, body length, zero, command XOR body length (LE32).
-package iss
+package center
 
 import (
 	"encoding/binary"
@@ -43,7 +43,13 @@ func Read(r io.Reader) (Frame, error) {
 	if n > MaxBody {
 		return f, errors.New("iss incoming body limit")
 	}
-	if f.Check != f.Command^n {
+	check := f.Command ^ n
+	if f.Result < 0 {
+		// The status word participates in the checksum on a rejection.
+		// A correctly framed rejection must still fail the session.
+		check ^= uint32(f.Result)
+	}
+	if f.Check != check {
 		return f, errors.New("iss checksum mismatch")
 	}
 	f.Body = make([]byte, int(n))

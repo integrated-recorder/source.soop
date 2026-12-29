@@ -123,6 +123,8 @@ func loginPreludeThenCertificate(ctx context.Context, address string, fields Nat
 	}
 	result.Connected = true
 	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 	if err := writeAll(conn, preludeWire); err != nil {
 		result.FailureStage, result.FailureClass = "write_service6", classifyNetworkError(err)

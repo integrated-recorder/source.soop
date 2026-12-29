@@ -23,7 +23,7 @@ const (
 	defaultLoginURL = "https://login.sooplive.com/app/LoginAction.php"
 	defaultPlayURL  = "https://play.sooplive.com"
 	playerReferer   = "https://play.sooplive.com/"
-	stableUserAgent = "IntegratedRecorder-SOOP-Adapter/0.1.0"
+	stableUserAgent = "IntegratedRecorder-SOOP-Adapter/" + version
 	maxResponseSize = 2 << 20
 )
 

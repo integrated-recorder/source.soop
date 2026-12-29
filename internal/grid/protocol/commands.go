@@ -8,17 +8,14 @@ import (
 
 const (
 	CmdBroadcastStreamRequest uint16 = 0xCB2E
-	// The current SOOPStreamer candidate emits this 4-byte follow-up after
-	// stream setup. The body word's meaning is not recovered yet.
+	// The follow-up repeats the assigned quality after stream setup.
 	CmdBroadcastStreamFollowup uint16 = 0xCB2F
 	CmdBroadcastStreamAck      uint16 = 0x1BC7
 	CmdCacheDataRequest        uint16 = 0xCB30
 	CmdCacheDataReply          uint16 = 0xC748
-	// Current response-name strings in the candidate. These have not been
-	// observed on a live Parent connection.
-	CmdCurrentBroadcastReply uint16 = 0xC746
-	CmdCurrentCacheHeader    uint16 = 0xC747
-	CmdCurrentPushFrame      uint16 = 0xC742
+	CmdCurrentBroadcastReply   uint16 = 0xC746
+	CmdCurrentCacheHeader      uint16 = 0xC747
+	CmdCurrentPushFrame        uint16 = 0xC742
 )
 
 type BroadcastStreamRequest struct {
@@ -36,9 +33,7 @@ func (r BroadcastStreamRequest) Packet() (Packet, error) {
 	return NewPacket(CmdBroadcastStreamRequest, r.Unknown, body)
 }
 
-// BroadcastStreamFollowup captures only the current binary's observed packet
-// layout. Value is intentionally opaque: its protocol meaning has not been
-// recovered, and callers must obtain it from a normal session response.
+// BroadcastStreamFollowup uses the quality selected by the Center.
 type BroadcastStreamFollowup struct {
 	Value   uint32
 	Unknown uint32

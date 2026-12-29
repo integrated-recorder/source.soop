@@ -1,6 +1,6 @@
 # SOOP Native Grid Receiver PoC
 
-This directory preserves an experimental, standalone Go receiver for SOOP's native TCP Grid path. It is isolated from the production Adapter Protocol v1 plugin in the parent module.
+This directory preserves the standalone research CLI for SOOP's native TCP Grid path. Gateway, Center and parent framing are shared with the parent module under [internal/grid](../../internal/grid). The CLI retains its own bootstrap, capture and diagnostics. Its research features and validation results do not establish which broadcasts the product supports. See the [Core acceptance test](../core-grid/README.md) for the plugin.
 
 ## Status
 
