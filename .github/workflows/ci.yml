@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.1'
+      - name: Require the offline H.264 and AAC playback test
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -hide_banner -encoders > "$RUNNER_TEMP/encoders"
+          grep -w libx264 "$RUNNER_TEMP/encoders"
+          grep -w aac "$RUNNER_TEMP/encoders"
+      - name: Test both Go modules
+        run: |
+          for module in . tests/grid-poc; do
+            go -C "$module" mod tidy -diff
+            go -C "$module" mod verify
+            go -C "$module" test -count=1 -timeout=10m ./...
+            go -C "$module" test -race -count=1 -timeout=15m ./...
+            go -C "$module" vet ./...
+            go -C "$module" build ./...
+          done
+          go list -m all > "$RUNNER_TEMP/modules"
+          if grep -F 'github.com/integrated-recorder/core' "$RUNNER_TEMP/modules"; then
+            exit 1
+          fi
+      - name: Build and check Linux binaries
+        run: bash scripts/build-linux.sh "$RUNNER_TEMP/dist"
+      - name: Check out Core v0.2.6 for conformance
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: integrated-recorder/core
+          ref: 97b3e92c081fc5d140f5c867a1733abc79418925
+          path: core
+          persist-credentials: false
+      - name: Verify the Linux executable with Core
+        run: |
+          go build -C core -o "$RUNNER_TEMP/adapter-conformance" ./cmd/adapter-conformance
+          "$RUNNER_TEMP/adapter-conformance" --binary "$RUNNER_TEMP/dist/integrated-recorder-adapter-soop_linux_amd64" --json

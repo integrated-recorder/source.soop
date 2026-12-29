@@ -6,11 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/integrated-recorder/source.soop/tests/grid-poc/internal/protocol"
 	"hash"
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/integrated-recorder/source.soop/internal/grid/protocol"
 )
 
 // Capture preserves every received media wire packet and its unchanged payload.

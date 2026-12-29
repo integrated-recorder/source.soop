@@ -23,7 +23,7 @@ const (
 	defaultLoginURL = "https://login.sooplive.com/app/LoginAction.php"
 	defaultPlayURL  = "https://play.sooplive.com"
 	playerReferer   = "https://play.sooplive.com/"
-	stableUserAgent = "IntegratedRecorder-SOOP-Adapter/0.1.0"
+	stableUserAgent = "IntegratedRecorder-SOOP-Adapter/" + version
 	maxResponseSize = 2 << 20
 )
 
@@ -253,6 +253,7 @@ func (c *platformClient) postPlayer(ctx context.Context, form url.Values) (apiRe
 	}
 	defer response.Body.Close()
 	body, err := readBounded(response.Body)
+	defer clear(body)
 	if err != nil {
 		return apiReply{}, invalidPlatformResponse()
 	}
@@ -267,6 +268,10 @@ func (c *platformClient) postPlayer(ctx context.Context, form url.Values) (apiRe
 }
 
 func (c *platformClient) login(ctx context.Context, credentials accountCredentials) error {
+	return c.loginWithReferer(ctx, credentials, playerReferer)
+}
+
+func (c *platformClient) loginWithReferer(ctx context.Context, credentials accountCredentials, referer string) error {
 	form := url.Values{}
 	form.Set("szWork", "login")
 	form.Set("szType", "json")
@@ -283,7 +288,7 @@ func (c *platformClient) login(ctx context.Context, credentials accountCredentia
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Accept", "application/json, text/plain, */*")
 	request.Header.Set("Origin", playerOrigin(c.endpoints.playBaseURL))
-	request.Header.Set("Referer", playerReferer)
+	request.Header.Set("Referer", referer)
 	request.Header.Set("User-Agent", stableUserAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
@@ -291,6 +296,7 @@ func (c *platformClient) login(ctx context.Context, credentials accountCredentia
 	}
 	defer response.Body.Close()
 	body, err := readBounded(response.Body)
+	defer clear(body)
 	if err != nil || response.StatusCode < 200 || response.StatusCode > 299 {
 		return adapter.Error("authentication_required", "SOOP account authentication failed")
 	}

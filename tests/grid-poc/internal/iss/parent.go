@@ -6,12 +6,13 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"github.com/integrated-recorder/source.soop/tests/grid-poc/internal/media"
-	"github.com/integrated-recorder/source.soop/tests/grid-poc/internal/protocol"
 	"net"
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/integrated-recorder/source.soop/internal/grid/protocol"
+	"github.com/integrated-recorder/source.soop/tests/grid-poc/internal/media"
 )
 
 type parentEntry struct {

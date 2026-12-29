@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/integrated-recorder/source.soop/internal/grid/center"
 )
 
 type Event struct {
@@ -37,10 +39,10 @@ type ReceiveOptions struct {
 	MaxWireBytes int64
 }
 
-func Receive(ctx context.Context, address string, c *Credentials, options ReceiveOptions) Result {
+func Receive(ctx context.Context, address string, c *center.Credentials, options ReceiveOptions) Result {
 	return connectAndReceive(ctx, address, c, options)
 }
-func connectAndReceive(ctx context.Context, address string, credentials *Credentials, options ReceiveOptions) (out Result) {
+func connectAndReceive(ctx context.Context, address string, credentials *center.Credentials, options ReceiveOptions) (out Result) {
 	out.Outcome = "not_attempted"
 	host, port, err := net.SplitHostPort(address)
 	ip := net.ParseIP(host)
@@ -57,7 +59,7 @@ func connectAndReceive(ctx context.Context, address string, credentials *Credent
 	defer c.Close()
 	out.Connected = true
 	_ = c.SetDeadline(time.Now().Add(4 * time.Second))
-	wire, err := Encode(2, []byte{0})
+	wire, err := center.Encode(2, []byte{0})
 	if err != nil {
 		out.Outcome = "encode_failed"
 		return
@@ -69,7 +71,7 @@ func connectAndReceive(ctx context.Context, address string, credentials *Credent
 		return
 	}
 	out.Events = append(out.Events, Event{Direction: "send", Command: "0x0002", BodyBytes: 1, WireBytes: n})
-	f, err := Read(c)
+	f, err := center.Read(c)
 	defer clear(f.Body)
 	if err != nil {
 		var ne net.Error
@@ -128,7 +130,7 @@ func connectAndReceive(ctx context.Context, address string, credentials *Credent
 		out.Outcome = "config_write_failed"
 		return
 	}
-	auth, err := authBody(credentials, 1)
+	auth, err := center.AuthBody(credentials, 1)
 	if err != nil {
 		out.Outcome = "auth_build_failed"
 		return
@@ -144,7 +146,7 @@ func connectAndReceive(ctx context.Context, address string, credentials *Credent
 		out.Outcome = "auth_write_failed"
 		return
 	}
-	join, err := joinBody(credentials)
+	join, err := center.JoinBody(credentials)
 	if err != nil {
 		out.Outcome = "join_build_failed"
 		return
@@ -183,7 +185,7 @@ func connectAndReceive(ctx context.Context, address string, credentials *Credent
 			}
 		}
 		if f.Command == 0x69 {
-			parent := receiveParent(ctx, f.Body, credentials.broadcast, nodeKey, options)
+			parent := receiveParent(ctx, f.Body, credentials.Broadcast(), nodeKey, options)
 			out.Parent = &parent
 			out.Outcome = parent.Outcome
 			return
@@ -200,7 +202,7 @@ func connectAndReceive(ctx context.Context, address string, credentials *Credent
 }
 
 func send(c net.Conn, command uint32, body []byte, out *Result) error {
-	wire, err := Encode(command, body)
+	wire, err := center.Encode(command, body)
 	if err != nil {
 		return err
 	}
@@ -220,9 +222,9 @@ func send(c net.Conn, command uint32, body []byte, out *Result) error {
 	return nil
 }
 
-func receive(c net.Conn, out *Result) (Frame, error) {
+func receive(c net.Conn, out *Result) (center.Frame, error) {
 	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
-	f, err := Read(c)
+	f, err := center.Read(c)
 	if err == nil {
 		out.Events = append(out.Events, Event{Direction: "receive", Command: fmt.Sprintf("0x%04x", f.Command), BodyBytes: len(f.Body), WireBytes: 20 + len(f.Body), Result: f.Result, Detail: inspectReply(f)})
 	}
@@ -241,7 +243,7 @@ func jsonBody(text []byte) []byte {
 	copy(b[4:], text)
 	return b
 }
-func inspectReply(f Frame) *ReplyDetail {
+func inspectReply(f center.Frame) *ReplyDetail {
 	d := &ReplyDetail{}
 	for off := 0; off <= 32 && off+4 <= len(f.Body); off += 4 {
 		n := int(binary.LittleEndian.Uint32(f.Body[off:]))

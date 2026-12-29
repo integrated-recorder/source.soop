@@ -14,7 +14,9 @@ var broadcastNumberPattern = regexp.MustCompile(`^[0-9]{1,20}$`)
 type ChannelInput struct {
 	LoginID        string
 	BroadcastNo    string
+	Transport      string
 	StreamPassword string
+	gridSlot       string
 }
 
 func ParseChannelInput(raw string) (ChannelInput, error) {

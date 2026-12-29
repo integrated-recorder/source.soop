@@ -14,8 +14,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/integrated-recorder/source.soop/internal/grid/center"
+	"github.com/integrated-recorder/source.soop/internal/grid/gateway"
 	"github.com/integrated-recorder/source.soop/tests/grid-poc/internal/bootstrap"
-	"github.com/integrated-recorder/source.soop/tests/grid-poc/internal/gateway"
 	"github.com/integrated-recorder/source.soop/tests/grid-poc/internal/iss"
 )
 
@@ -53,7 +54,7 @@ type runResult struct {
 	GatewayLogin             string                               `json:"gateway_login"`
 	Gateway                  *gateway.SequenceResult              `json:"gateway,omitempty"`
 	Certificate              *gateway.CertificateResult           `json:"gateway_certificate,omitempty"`
-	CertificateShape         *iss.GatewayCertificateShape         `json:"certificate_shape,omitempty"`
+	CertificateShape         *center.GatewayCertificateShape      `json:"certificate_shape,omitempty"`
 	GridMediaCapture         string                               `json:"grid_media_capture"`
 	Grid                     *iss.Result                          `json:"grid,omitempty"`
 	PlaybackVerification     string                               `json:"playback_verification"`
@@ -227,9 +228,9 @@ func run() int {
 		timestamp, gateway.InitialService6Counter(timestamp),
 		gateway.CertTicketFields{SessionID: uint32(broadcastNumber), TicketType: 1, BJID: session.BJID, Category: session.Category, FanTicket: fanTicketBytes},
 		func(body []byte) {
-			shape := iss.InspectGatewayCertificate(body)
+			shape := center.InspectGatewayCertificate(body)
 			result.CertificateShape = &shape
-			credentials, parseErr := iss.ParseGatewayCredentials(body, guid, "log\x11\x06&\x06os\x06=\x06Linux\x12", uint32(broadcastNumber))
+			credentials, parseErr := center.ParseGatewayCredentials(body, guid, "log\x11\x06&\x06os\x06=\x06Linux\x12", uint32(broadcastNumber))
 			if parseErr != nil {
 				result.FailureStage = "issued_gateway_certificate_invalid"
 				return

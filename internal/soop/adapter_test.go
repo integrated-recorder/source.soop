@@ -38,8 +38,8 @@ func TestDescriptorAndSDKProtocol(t *testing.T) {
 	if err := json.Unmarshal(responses[0].Result, &descriptor); err != nil {
 		t.Fatalf("could not decode descriptor: %v", err)
 	}
-	want := []string{"resolve", "watch", "metadata", "refresh"}
-	if strings.Join(descriptor.Capabilities, ",") != strings.Join(want, ",") || strings.Join(descriptor.MediaTypes, ",") != "hls" {
+	want := []string{"resolve", "watch", "metadata", "refresh", "media_stream"}
+	if strings.Join(descriptor.Capabilities, ",") != strings.Join(want, ",") || strings.Join(descriptor.MediaTypes, ",") != "hls,mpegts" {
 		t.Fatal("descriptor capabilities or media types were not exact")
 	}
 }

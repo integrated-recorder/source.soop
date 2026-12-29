@@ -12,8 +12,11 @@ import (
 	"github.com/integrated-recorder/adapter-sdk-go/protocol"
 )
 
+const version = "0.2.0"
+
 type Adapter struct {
-	client *platformClient
+	client  *platformClient
+	account gridAccountSession
 }
 
 type sourceMetadata struct {
@@ -24,6 +27,7 @@ type sourceMetadata struct {
 
 type inputFields struct {
 	Channel        string `json:"channel"`
+	Transport      string `json:"transport"`
 	StreamPassword string `json:"stream_password"`
 }
 
@@ -35,24 +39,29 @@ func (*Adapter) Descriptor() protocol.Descriptor {
 	return protocol.Descriptor{
 		ID:              "soop",
 		Name:            "SOOP Live",
-		Version:         "0.1.0",
+		Version:         version,
 		ProtocolVersion: protocol.Version,
 		Capabilities: []string{
 			protocol.CapabilityResolve,
 			protocol.CapabilityWatch,
 			protocol.CapabilityMetadata,
 			protocol.CapabilityRefresh,
+			protocol.CapabilityMediaStream,
 		},
 		InputSchema: protocol.Schema{Fields: []protocol.Field{
 			{Key: "channel", Control: "text", Label: "Channel", Description: "SOOP channel login ID or supported play URL", Required: true},
-			{Key: "stream_password", Control: "secret", Label: "Stream password", Description: "Password for a password-protected broadcast"},
+			{Key: "transport", Control: "select", Label: "Transport", Description: "Grid records continuous H.264/AAC. Select account only to use your configured SOOP login.", Default: json.RawMessage(`"hls"`), Options: []protocol.Option{
+				{Value: "hls", Label: "HLS"}, {Value: "grid", Label: "SOOP Grid (MPEG-TS)"},
+				{Value: gridAccountMode, Label: "SOOP Grid (account)"},
+			}},
+			{Key: "stream_password", Control: "secret", Label: "Stream password", Description: "Broadcast password only, for HLS or signed-in Grid. Grid accepts 1–12 printable ASCII characters."},
 		}},
 		ConfigurationSchema: protocol.Schema{Fields: []protocol.Field{
 			{Key: "quality", Control: "text", Label: "Quality", Description: "best, worst, or an exact SOOP preset name or label", Default: json.RawMessage(`"best"`)},
-			{Key: "account_username", Control: "secret", Label: "SOOP account username", Description: "Optional account used when SOOP requires login"},
-			{Key: "account_password", Control: "secret", Label: "SOOP account password", Description: "Optional account password used when SOOP requires login"},
+			{Key: "account_username", Control: "secret", Label: "SOOP account username", Description: "Used by SOOP Grid (account) and HLS when login is required."},
+			{Key: "account_password", Control: "secret", Label: "SOOP account password", Description: "Used by SOOP Grid (account) and HLS when login is required."},
 		}},
-		MediaTypes: []string{"hls"},
+		MediaTypes: []string{"hls", "mpegts"},
 	}
 }
 
@@ -64,6 +73,13 @@ func (a *Adapter) Resolve(ctx context.Context, p protocol.ResolveParams) (protoc
 	credentials, quality, err := resolveOptions(p.Configuration, p.Secrets)
 	if err != nil {
 		return protocol.ResolveResult{}, err
+	}
+	if input.Transport == "grid" || input.Transport == gridAccountMode {
+		_, result, offline, err := a.resolveGrid(ctx, input, quality, credentials, p.State)
+		if offline {
+			return protocol.ResolveResult{}, adapter.Error("channel_offline", "SOOP channel is offline")
+		}
+		return result, err
 	}
 	info, offline, err := a.client.lookupLive(ctx, input, credentials)
 	if err != nil {
@@ -87,6 +103,16 @@ func (a *Adapter) WatchCheck(ctx context.Context, p protocol.WatchCheckParams) (
 	credentials, quality, err := resolveOptions(p.Configuration, p.Secrets)
 	if err != nil {
 		return protocol.WatchCheckResult{}, err
+	}
+	if input.Transport == "grid" || input.Transport == gridAccountMode {
+		title, resolved, offline, err := a.resolveGrid(ctx, input, quality, credentials, p.State)
+		if err != nil {
+			return protocol.WatchCheckResult{}, err
+		}
+		if offline {
+			return protocol.WatchCheckResult{State: "offline"}, nil
+		}
+		return protocol.WatchCheckResult{State: "live", SessionRef: resolved.Media.SessionRef, Title: title, Media: &resolved.Media, StateMutations: resolved.State}, nil
 	}
 	info, offline, err := a.client.lookupLive(ctx, input, credentials)
 	if err != nil {
@@ -112,8 +138,11 @@ func (a *Adapter) WatchCheck(ctx context.Context, p protocol.WatchCheckParams) (
 }
 
 func (a *Adapter) Metadata(ctx context.Context, p protocol.MetadataParams) (protocol.MetadataResult, error) {
+	if p.Current.Type == "mpegts" {
+		return a.gridMetadata(ctx, p)
+	}
 	if p.Current.Type != "hls" {
-		return protocol.MetadataResult{}, adapter.Error("unsupported_media", "metadata is available for HLS media")
+		return protocol.MetadataResult{}, adapter.Error("unsupported_media", "metadata is available for HLS and SOOP Grid media")
 	}
 	metadata, err := decodeSourceMetadata(p.Current.Metadata)
 	if err != nil {
@@ -188,31 +217,7 @@ func (a *Adapter) mediaFor(ctx context.Context, info liveInfo, quality, streamPa
 	if err != nil {
 		return protocol.MediaSource{}, "", err
 	}
-	metadata, err := json.Marshal(sourceMetadata{Channel: info.LoginID, BNO: info.BroadcastNo, Quality: chosenLabel})
-	if err != nil {
-		return protocol.MediaSource{}, "", adapter.Error("internal_error", "SOOP media could not be prepared")
-	}
-	// Keep refresh identity private while exposing only the stable channel ID
-	// and title through the protocol's opt-in public projection. This plugin
-	// still supports the published SDK it currently depends on, so it composes
-	// the documented JSON shape locally instead of requiring a newer SDK.
-	var metadataObject map[string]json.RawMessage
-	if err := json.Unmarshal(metadata, &metadataObject); err != nil {
-		return protocol.MediaSource{}, "", adapter.Error("internal_error", "SOOP media could not be prepared")
-	}
-	publicTitle := strings.TrimSpace(info.Title)
-	if !validPublicSourceText(publicTitle, 4<<10) {
-		publicTitle = ""
-	}
-	publicMetadata, err := json.Marshal(struct {
-		ChannelID string `json:"channel_id"`
-		Title     string `json:"title,omitempty"`
-	}{ChannelID: info.LoginID, Title: publicTitle})
-	if err != nil {
-		return protocol.MediaSource{}, "", adapter.Error("internal_error", "SOOP media could not be prepared")
-	}
-	metadataObject["integrated_recorder_public_v1"] = publicMetadata
-	metadata, err = json.Marshal(metadataObject)
+	metadata, err := mediaMetadata(info, chosenLabel)
 	if err != nil {
 		return protocol.MediaSource{}, "", adapter.Error("internal_error", "SOOP media could not be prepared")
 	}
@@ -231,6 +236,18 @@ func (a *Adapter) mediaFor(ctx context.Context, info liveInfo, quality, streamPa
 		RefreshPolicy: &protocol.RefreshPolicy{OnHTTPStatus: []int{401, 403}},
 	}
 	return media, chosenLabel, nil
+}
+
+func mediaMetadata(info liveInfo, chosenLabel string) (json.RawMessage, error) {
+	metadata, err := json.Marshal(sourceMetadata{Channel: info.LoginID, BNO: info.BroadcastNo, Quality: chosenLabel})
+	if err != nil {
+		return nil, adapter.Error("internal_error", "SOOP media could not be prepared")
+	}
+	publicTitle := strings.TrimSpace(info.Title)
+	if !validPublicSourceText(publicTitle, 4<<10) {
+		publicTitle = ""
+	}
+	return protocol.WithPublicSourceMetadata(metadata, protocol.PublicSourceMetadata{ChannelID: info.LoginID, Title: publicTitle})
 }
 
 func validPublicSourceText(value string, maximum int) bool {
@@ -253,6 +270,22 @@ func parseInput(raw json.RawMessage) (ChannelInput, error) {
 	channel, err := ParseChannelInput(fields.Channel)
 	if err != nil {
 		return ChannelInput{}, adapter.Error("invalid_input", "input must contain a valid SOOP channel")
+	}
+	switch fields.Transport {
+	case "", "hls":
+	case "grid", gridAccountMode:
+		if fields.Transport == "grid" && fields.StreamPassword != "" {
+			return ChannelInput{}, gridRestricted()
+		}
+		if fields.StreamPassword != "" && !validGridPassword(fields.StreamPassword) {
+			return ChannelInput{}, adapter.Error("invalid_input", "SOOP Grid broadcast passwords require 1–12 printable ASCII characters")
+		}
+		if len(channel.LoginID) > 25 || channel.BroadcastNo != "" && !validGridNumber(channel.BroadcastNo) {
+			return ChannelInput{}, adapter.Error("invalid_input", "invalid SOOP Grid channel or broadcast number")
+		}
+		channel.Transport = fields.Transport
+	default:
+		return ChannelInput{}, adapter.Error("invalid_input", "transport must be hls, grid or grid_account")
 	}
 	channel.StreamPassword = fields.StreamPassword
 	return channel, nil

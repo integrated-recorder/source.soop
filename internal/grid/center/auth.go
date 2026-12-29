@@ -1,4 +1,4 @@
-package iss
+package center
 
 import (
 	"bytes"
@@ -19,6 +19,8 @@ type Credentials struct {
 	broadcast      uint32
 	streamPassword []byte
 }
+
+func (c *Credentials) Broadcast() uint32 { return c.broadcast }
 
 func (c *Credentials) Close() {
 	if c != nil {
@@ -65,7 +67,7 @@ var authIV = [16]byte{0x22, 0x65, 0x5d, 0x87, 0x96, 0xee, 0xca, 0x33, 0xc7, 0xa8
 
 // authBody reproduces sendCcpSvcAuth (0x14027b460), using the issued token's
 // timestamp and a local counter. No server credential is generated here.
-func authBody(c *Credentials, counter uint32) ([]byte, error) {
+func AuthBody(c *Credentials, counter uint32) ([]byte, error) {
 	if c == nil || !validSeed(c.seed) {
 		return nil, errors.New("normal_server_seed_required")
 	}
@@ -128,9 +130,23 @@ func ctrPadded(key, input []byte) []byte {
 
 // sendCcpJoinchCommon at 0x14027c2d0: 20-byte inner header and NUL-terminated
 // DC1/DC2-delimited session fields and zero advertised listen port.
-func joinBody(c *Credentials) ([]byte, error) {
+func JoinBody(c *Credentials) ([]byte, error) {
+	return JoinForQuality(c, 1)
+}
+
+func JoinForQuality(c *Credentials, quality uint32) ([]byte, error) {
 	if c == nil || len(c.ticket) == 0 || c.broadcast == 0 {
 		return nil, errors.New("issued_ticket_required")
+	}
+	selector, auto := "ori", "false"
+	switch quality {
+	case 1, 2, 4:
+	case 8:
+		selector, auto = "low", "true"
+	case 32:
+		selector = "high_8000"
+	default:
+		return nil, errors.New("unsupported_grid_quality")
 	}
 	log := c.joinLog
 	// 0x140279150 removes the liveualog record from the copied JOINLOG.
@@ -140,7 +156,7 @@ func joinBody(c *Credentials) ([]byte, error) {
 			log = log[:i] + log[i+j+1:]
 		}
 	}
-	text := log + "ticket\x11" + string(c.ticket) + "\x12quality\x11ori\x12is_auto\x11false\x12passwd\x11" + string(c.streamPassword) + "\x12"
+	text := log + "ticket\x11" + string(c.ticket) + "\x12quality\x11" + selector + "\x12is_auto\x11" + auto + "\x12passwd\x11" + string(c.streamPassword) + "\x12"
 	if len(text) > 8192 || strings.ContainsRune(text, 0) {
 		return nil, errors.New("join_field_bounds")
 	}
